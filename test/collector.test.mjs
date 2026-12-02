@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseLimits, waitNeeded, Riot, RiotKeyError } from "../src/riot.mjs";
+import { parseLimits, waitNeeded, Riot, RiotKeyError, RiotUnavailable } from "../src/riot.mjs";
 import { extractGame, itemKinds, maxOrder, patchOf } from "../src/extract.mjs";
 import { addGame, emptyStats } from "../src/aggregate.mjs";
 import { pickOptions, buildAll } from "../src/build.mjs";
@@ -39,6 +39,21 @@ test("waits on 429, stops on a refused key", async () => {
 
   const refused = new Riot("k", { fetchImpl: async () => ({ ok: false, status: 401, headers: new Map(), json: async () => ({}) }) });
   await assert.rejects(refused.get("https://euw1.api.riotgames.com/x"), RiotKeyError);
+});
+
+test("a connection cut while the answer arrives is tried again", async () => {
+  let n = 0;
+  const fetchImpl = async () => {
+    n++;
+    const json = n === 1 ? async () => { throw new TypeError("terminated"); } : async () => ({ fine: true });
+    return { ok: true, status: 200, headers: new Map(), json };
+  };
+  const riot = new Riot("k", { fetchImpl, sleep: async () => {} });
+  assert.deepEqual(await riot.get("https://europe.api.riotgames.com/x"), { fine: true });
+  assert.equal(n, 2);
+
+  const alwaysCut = new Riot("k", { fetchImpl: async () => ({ ok: true, status: 200, headers: new Map(), json: async () => { throw new TypeError("terminated"); } }), sleep: async () => {} });
+  await assert.rejects(alwaysCut.get("https://europe.api.riotgames.com/x"), RiotUnavailable);
 });
 
 test("extracts a game's builds without any player id", () => {

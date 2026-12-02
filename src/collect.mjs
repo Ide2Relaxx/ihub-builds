@@ -62,12 +62,25 @@ export async function run({ env = process.env, fetchImpl = fetch, sleep } = {}) 
   let lastSave = Date.now();
 
   // Data Dragon (Riot's public files, no key): item categories per patch.
-  const versions = await (await fetchImpl(`${ddragon}/api/versions.json`)).json();
+  // A cut connection is tried again (3 times), like the Riot API.
+  async function publicJson(address) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const response = await fetchImpl(address);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json();
+      } catch (e) {
+        if (attempt >= 3) throw new RiotUnavailable(`Data Dragon unreachable (${e.message}).`);
+        await (sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(5000 * attempt);
+      }
+    }
+  }
+  const versions = await publicJson(`${ddragon}/api/versions.json`);
   const kindsByPatch = new Map();
   async function kindsFor(patch) {
     if (!kindsByPatch.has(patch)) {
       const version = versions.find((v) => v.startsWith(`${patch}.`)) ?? versions[0];
-      const items = await (await fetchImpl(`${ddragon}/cdn/${version}/data/en_US/item.json`)).json();
+      const items = await publicJson(`${ddragon}/cdn/${version}/data/en_US/item.json`);
       kindsByPatch.set(patch, itemKinds(items.data));
     }
     return kindsByPatch.get(patch);
@@ -156,6 +169,8 @@ export async function run({ env = process.env, fetchImpl = fetch, sleep } = {}) 
       result = `Riot unavailable (${e.message})`;
       console.log(`::warning::${e.message} Saved data kept, next run tomorrow.`);
     } else {
+      // Unexpected error: the games already counted are saved before stopping.
+      save(false);
       throw e;
     }
   }

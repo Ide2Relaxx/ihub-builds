@@ -7,6 +7,7 @@
 // - 429 "too many requests": waits Retry-After, then tries again.
 // - 401/403: the key is refused (expired development key…) → RiotKeyError,
 //   the collector stops cleanly and keeps every saved data.
+// - Connection cut (before or during the answer): tried again, 3 times at most.
 // - Deadline: never starts a wait that would end after the job's time budget.
 
 export class RiotKeyError extends Error {}
@@ -87,7 +88,18 @@ export class Riot {
       }
       const learned = parseLimits(response.headers.get("x-app-rate-limit"));
       if (learned) bucket.limits = learned;
-      if (response.ok) return await response.json();
+      if (response.ok) {
+        // The connection can still drop while the body arrives ("terminated"):
+        // counted like a connection error, so it is tried again.
+        try {
+          return await response.json();
+        } catch (e) {
+          serverErrors++;
+          if (serverErrors >= 3) throw new RiotUnavailable(`Connection to Riot cut (${e.message}).`);
+          await this.pause(5000 * serverErrors);
+          continue;
+        }
+      }
       if (response.status === 401 || response.status === 403) {
         throw new RiotKeyError("Riot key expired or invalid: generate a new one and update the RIOT_API_KEY secret.");
       }
