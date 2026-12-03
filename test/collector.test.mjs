@@ -57,13 +57,16 @@ test("a connection cut while the answer arrives is tried again", async () => {
 });
 
 test("extracts a game's builds without any player id", () => {
-  const game = extractGame(makeMatch("EUW1_1"), makeTimeline(), itemKinds(ITEMS));
+  const kinds = itemKinds(ITEMS);
+  assert.equal(kinds.get(3869), "support");
+  assert.notEqual(kinds.get(3013), "support", "a boots upgrade isn't a support item");
+  const game = extractGame(makeMatch("EUW1_1"), makeTimeline(), kinds);
   assert.equal(game.patch, "16.23");
   assert.equal(game.players.length, 10);
   const p = game.players[0];
   assert.deepEqual(
-    { champion: p.champion, role: p.role, win: p.win, start: p.start, core: p.core, situational: p.situational, boots: p.boots, spells: p.spells, skillStart: p.skillStart, skillMax: p.skillMax },
-    { champion: 100, role: "TOP", win: true, start: "1055-2003", core: "6672-3031-3153", situational: [3036], boots: 3006, spells: "4,14", skillStart: "QWE", skillMax: "QEW" },
+    { champion: p.champion, role: p.role, win: p.win, start: p.start, core: p.core, situational: p.situational, boots: p.boots, support: p.support, spells: p.spells, skillStart: p.skillStart, skillMax: p.skillMax },
+    { champion: 100, role: "TOP", win: true, start: "1055-2003", core: "6672-3031-3153", situational: [3036], boots: 3006, support: 3869, spells: "4,14", skillStart: "QWE", skillMax: "QEW" },
   );
   assert.equal(p.runes, "8000:8008,9111,9104,8014|8300:8304,8345|5005,5008,5011");
   assert.ok(!JSON.stringify(game).includes("secret"), "no puuid or name kept");
@@ -126,7 +129,11 @@ test("publishes one compact file per patch and an index", () => {
   const out = tmp();
   const stats = emptyStats("16.23");
   const kinds = itemKinds(ITEMS);
-  for (let i = 0; i < 30; i++) addGame(stats, extractGame(makeMatch(`g${i}`, { blueWins: i % 3 !== 0 }), makeTimeline(), kinds));
+  // Totals saved before the "support" category existed still take new games.
+  const first = extractGame(makeMatch("g0", { blueWins: false }), makeTimeline(), kinds);
+  addGame(stats, first);
+  for (const roles of Object.values(stats.champions)) for (const s of Object.values(roles)) delete s.support;
+  for (let i = 1; i < 30; i++) addGame(stats, extractGame(makeMatch(`g${i}`, { blueWins: i % 3 !== 0 }), makeTimeline(), kinds));
   fs.writeFileSync(path.join(dir, "stats-16.23.json"), JSON.stringify(stats));
   const index = buildAll({ dataDir: dir, outDir: out, config: { minRoleGames: 150, minOptionGames: 20 }, now: new Date("2026-11-26T04:00:00Z") });
   assert.deepEqual(index.patches, [{ patch: "16.23", games: 30, file: "builds-16.23.json" }]);
@@ -137,5 +144,6 @@ test("publishes one compact file per patch and an index", () => {
   assert.deepEqual(top.core.best, ["6672-3031-3153", 30, 20]);
   assert.equal(top.skillMax.popular[0], "QEW");
   assert.deepEqual(top.items, [[3036, 30, 20]]);
+  assert.deepEqual(top.support.popular.slice(0, 2), ["3869", 29]);
   assert.equal(builds.updatedAt, "2026-11-26T04:00:00.000Z");
 });

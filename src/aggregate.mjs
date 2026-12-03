@@ -1,12 +1,12 @@
 // Totals per patch, champion and role: for every option (starting items, core,
-// boots, situational items, runes, spells, skill order) the number of games
+// boots, support item upgrade, situational items, runes, spells, skill order) the number of games
 // and wins. Only totals are kept: never a player or a game id.
 //
 // stats = { patch, games, champions: { "<championId>": { "<ROLE>": {
-//   n: [games, wins], start: { key: [g, w] }, core, boots, items, runes,
+//   n: [games, wins], start: { key: [g, w] }, core, boots, support, items, runes,
 //   spells, skillStart, skillMax } } } }
 
-export const CATEGORIES = ["start", "core", "boots", "items", "runes", "spells", "skillStart", "skillMax"];
+export const CATEGORIES = ["start", "core", "boots", "support", "items", "runes", "spells", "skillStart", "skillMax"];
 /** Options kept per category (the rarest are dropped when saving). */
 const KEEP = 120;
 
@@ -28,11 +28,14 @@ export function addGame(stats, game) {
   for (const p of game.players) {
     const champion = stats.champions[p.champion] ?? (stats.champions[p.champion] = {});
     const s = champion[p.role] ?? (champion[p.role] = Object.fromEntries([["n", [0, 0]], ...CATEGORIES.map((c) => [c, {}])]));
+    // Totals saved before a category existed (e.g. "support") get it empty.
+    for (const c of CATEGORIES) s[c] ??= {};
     s.n[0]++;
     if (p.win) s.n[1]++;
     add(s.start, p.start, p.win);
     add(s.core, p.core, p.win);
     add(s.boots, p.boots, p.win);
+    add(s.support, p.support, p.win);
     for (const item of p.situational ?? []) add(s.items, item, p.win);
     add(s.runes, p.runes, p.win);
     add(s.spells, p.spells, p.win);

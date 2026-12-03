@@ -2,7 +2,7 @@
 // (public/builds-<patch>.json + public/index.json), read by I-Hub.
 //
 // Per champion and role, for each category (starting items, core items in
-// order, boots, runes, summoner spells, skill start, skill max order):
+// order, boots, support item upgrade, runes, summoner spells, skill start, skill max order):
 //   best    = best win rate among options with enough games (config:
 //             minOptionGames, and minOptionShare of the role's games), so a
 //             "100 %" on 3 games never wins;

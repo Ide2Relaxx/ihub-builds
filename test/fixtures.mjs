@@ -13,6 +13,11 @@ export const ITEMS = {
   3087: { tags: ["Damage"], gold: { total: 3000, purchasable: true }, maps: { 11: true } },
   3153: { tags: ["Damage"], gold: { total: 3200, purchasable: true }, maps: { 11: true } },
   3036: { tags: ["Damage"], gold: { total: 3000, purchasable: true }, maps: { 11: true } },
+  // Support quest item and one of its upgrades; a boots upgrade made the same way isn't one.
+  3867: { tags: ["GoldPer"], into: ["3869"], gold: { total: 400, purchasable: false }, maps: { 11: true } },
+  3869: { tags: ["GoldPer", "Health"], from: ["3867"], gold: { total: 400, purchasable: true }, maps: { 11: true } },
+  3010: { tags: ["Boots"], into: ["3013"], gold: { total: 900, purchasable: false }, maps: { 11: true } },
+  3013: { tags: ["Boots"], from: ["3010"], gold: { total: 900, purchasable: true }, maps: { 11: true } },
 };
 
 const ROLES = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
@@ -63,6 +68,7 @@ export function makeTimeline() {
     events.push({ type: "ITEM_PURCHASED", participantId: p, itemId: 3006, timestamp: 700000 });
     events.push({ type: "ITEM_PURCHASED", participantId: p, itemId: 1038, timestamp: 800000 });
     events.push({ type: "ITEM_PURCHASED", participantId: p, itemId: 3031, timestamp: 900000 });
+    events.push({ type: "ITEM_PURCHASED", participantId: p, itemId: 3869, timestamp: 1000000 });
     events.push({ type: "ITEM_PURCHASED", participantId: p, itemId: 3153, timestamp: 1100000 });
     events.push({ type: "ITEM_PURCHASED", participantId: p, itemId: 3036, timestamp: 1300000 });
     // Q W E, then Q maxed first, then E, then W (R at 6, 11, 16).

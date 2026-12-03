@@ -1,6 +1,6 @@
 // Turns one ranked game (match-v5 match + timeline) into what the builds need,
 // for each of the 10 players: champion, role, win, starting items, completed
-// items in order, boots, runes, summoner spells and skill order.
+// items in order, boots, support item upgrade, runes, summoner spells and skill order.
 // No player name or id is kept.
 
 export const ROLES = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
@@ -18,17 +18,22 @@ export function patchOf(gameVersion) {
 /**
  * Item categories from Data Dragon's item.json "data":
  * boots = 2nd tier boots (made from Boots, id 1001), legendary = finished
- * Summoner's Rift item of 2000 gold or more; trinkets and consumables apart.
+ * Summoner's Rift item of 2000 gold or more; support = upgrade of the support
+ * quest item (made only from items that can't be bought, e.g. Bounty of Worlds
+ * → Celestial Opposition); trinkets and consumables apart.
  */
 export function itemKinds(itemData) {
   const kinds = new Map();
+  const buyable = (id) => itemData[id]?.gold?.purchasable !== false;
   for (const [id, item] of Object.entries(itemData ?? {})) {
     const tags = item.tags ?? [];
+    const from = item.from ?? [];
     const onRift = item.maps?.["11"] !== false;
     if (!onRift) continue;
     if (tags.includes("Trinket")) kinds.set(Number(id), "trinket");
     else if (tags.includes("Consumable") || item.consumed) kinds.set(Number(id), "consumable");
-    else if (tags.includes("Boots") && (item.from ?? []).includes("1001")) kinds.set(Number(id), "boots");
+    else if (tags.includes("Boots") && from.includes("1001")) kinds.set(Number(id), "boots");
+    else if (from.length && !from.some(buyable) && tags.includes("GoldPer") && !tags.includes("Boots")) kinds.set(Number(id), "support");
     else if (!(item.into ?? []).length && item.gold?.purchasable && (item.gold?.total ?? 0) >= 2000 && !tags.includes("Boots")) kinds.set(Number(id), "legendary");
     else kinds.set(Number(id), "other");
   }
@@ -106,9 +111,11 @@ export function extractGame(match, timeline, kinds) {
       .sort((a, b) => a - b);
     const finished = [];
     let boots = null;
+    let support = null;
     for (const b of bought) {
       const kind = kinds.get(b.item);
       if (kind === "boots" && boots === null) boots = b.item;
+      if (kind === "support" && support === null) support = b.item;
       if (kind === "legendary" && !finished.includes(b.item)) finished.push(b.item);
     }
     const order = skills.get(p.participantId) ?? [];
@@ -120,6 +127,7 @@ export function extractGame(match, timeline, kinds) {
       core: finished.length >= 3 ? finished.slice(0, 3).join("-") : null,
       situational: finished.slice(3, 6),
       boots,
+      support,
       runes: runePage(p.perks),
       spells: [p.summoner1Id, p.summoner2Id].sort((a, b) => a - b).join(","),
       skillStart: order.length >= 3 ? order.slice(0, 3).join("") : null,
