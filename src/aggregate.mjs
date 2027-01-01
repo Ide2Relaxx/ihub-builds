@@ -4,7 +4,10 @@
 //
 // stats = { patch, games, champions: { "<championId>": { "<ROLE>": {
 //   n: [games, wins], start: { key: [g, w] }, core, boots, support, items, runes,
-//   spells, skillStart, skillMax } } } }
+//   spells, skillStart, skillMax,
+//   dmg: [games, physical, magic, true]   damage dealt to champions, added up;
+//   vs: { "<championId>": [games, wins, games at 15 min, gold gap at 15 min added up] } } } } }
+// dmg and vs only count the games analysed since they exist.
 
 export const CATEGORIES = ["start", "core", "boots", "support", "items", "runes", "spells", "skillStart", "skillMax"];
 /** Options kept per category (the rarest are dropped when saving). */
@@ -41,6 +44,20 @@ export function addGame(stats, game) {
     add(s.spells, p.spells, p.win);
     add(s.skillStart, p.skillStart, p.win);
     add(s.skillMax, p.skillMax, p.win);
+    if (p.damage) {
+      s.dmg ??= [0, 0, 0, 0];
+      s.dmg[0]++;
+      p.damage.forEach((n, i) => (s.dmg[i + 1] += n));
+    }
+    if (p.against) {
+      const lane = ((s.vs ??= {})[p.against] ??= [0, 0, 0, 0]);
+      lane[0]++;
+      if (p.win) lane[1]++;
+      if (p.goldGap !== null && p.goldGap !== undefined) {
+        lane[2]++;
+        lane[3] += p.goldGap;
+      }
+    }
   }
 }
 

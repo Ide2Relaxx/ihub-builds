@@ -1,5 +1,6 @@
 // Step 3: turns the totals (data/stats-<patch>.json) into the published files
-// (public/builds-<patch>.json + public/index.json), read by I-Hub.
+// (public/builds-<patch>.json, public/matchups-<patch>.json + public/index.json),
+// read by I-Hub.
 //
 // Per champion and role, for each category (starting items, core items in
 // order, boots, support item upgrade, runes, summoner spells, skill start, skill max order):
@@ -9,6 +10,8 @@
 //   popular = the most played option;
 //   options = the 5 most played, each [key, games, wins].
 // Situational items: the 8 most bought after the core, with games and wins.
+// dmg = average damage to champions per game: [physical, magic, true, games counted].
+// Matchups: champion → role → opponent → [games, wins, average gold gap at 15 min].
 // "low": fewer games than minRoleGames → I-Hub shows a warning and, on a
 // new patch, the previous patch's build.
 
@@ -21,6 +24,8 @@ import { readJson, writeJson, savedPatches } from "./store.mjs";
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 /** Roles with fewer games than this aren't published at all (noise). */
 const MIN_PUBLISHED = 10;
+/** Same for a champion against another. */
+const MIN_MATCHUP = 20;
 
 export function pickOptions(map, roleGames, config) {
   const entries = Object.entries(map ?? {}).map(([key, [g, w]]) => [key, g, w]);
@@ -47,10 +52,25 @@ export function buildPatch(stats, config, updatedAt) {
         .map(([key, [g, w]]) => [Number(key), g, w])
         .sort((a, b) => b[1] - a[1])
         .slice(0, 8);
+      const [counted, ...sums] = s.dmg ?? [0];
+      if (counted >= MIN_PUBLISHED) out.dmg = [...sums.map((n) => Math.round(n / counted)), counted];
       (champions[champion] ??= {})[role] = out;
     }
   }
   return { v: 1, patch: stats.patch, updatedAt, games: stats.games, minRoleGames: config.minRoleGames ?? 150, champions };
+}
+
+export function matchupsPatch(stats, updatedAt) {
+  const champions = {};
+  for (const [champion, roles] of Object.entries(stats.champions ?? {})) {
+    for (const [role, s] of Object.entries(roles)) {
+      const lanes = Object.entries(s.vs ?? {})
+        .filter(([, [games]]) => games >= MIN_MATCHUP)
+        .map(([enemy, [games, wins, timed, gap]]) => [enemy, [games, wins, timed ? Math.round(gap / timed) : null]]);
+      if (lanes.length) (champions[champion] ??= {})[role] = Object.fromEntries(lanes);
+    }
+  }
+  return { v: 1, patch: stats.patch, updatedAt, champions };
 }
 
 export function buildAll({ dataDir, outDir, config, now = new Date() }) {
@@ -63,6 +83,7 @@ export function buildAll({ dataDir, outDir, config, now = new Date() }) {
     if (!stats) continue;
     const file = `builds-${patch}.json`;
     writeJson(path.join(outDir, file), buildPatch(stats, config, updatedAt));
+    writeJson(path.join(outDir, `matchups-${patch}.json`), matchupsPatch(stats, updatedAt));
     patches.push({ patch, games: stats.games, file });
   }
   const index = { v: 1, updatedAt, lastRun, patches };

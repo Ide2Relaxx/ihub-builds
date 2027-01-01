@@ -1,12 +1,14 @@
 // Turns one ranked game (match-v5 match + timeline) into what the builds need,
 // for each of the 10 players: champion, role, win, starting items, completed
-// items in order, boots, support item upgrade, runes, summoner spells and skill order.
+// items in order, boots, support item upgrade, runes, summoner spells, skill order,
+// damage to champions by type, and the lane opponent with the gold gap at 15 minutes.
 // No player name or id is kept.
 
 export const ROLES = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
 export const SOLO_QUEUE = 420;
 const MIN_GAME_SECONDS = 300;
 const START_MS = 60_000;
+const LANE_MINUTE = 15;
 const SKILLS = { 1: "Q", 2: "W", 3: "E", 4: "R" };
 
 /** "16.23.712.1234" → "16.23" */
@@ -65,6 +67,18 @@ function runePage(perks) {
   return `${primary.style}:${list(primary)}|${sub.style}:${list(sub)}|${shards}`;
 }
 
+/** Total gold of each participant 15 minutes in; null if the game was shorter. */
+function goldAtLaneEnd(timeline) {
+  const frame = (timeline?.info?.frames ?? []).find((f) => f.timestamp >= LANE_MINUTE * 60_000);
+  return frame?.participantFrames ?? null;
+}
+
+/** [physical, magic, true] damage dealt to champions; null if Riot didn't send it. */
+function damageOf(p) {
+  const d = [p.physicalDamageDealtToChampions, p.magicDamageDealtToChampions, p.trueDamageDealtToChampions];
+  return d.every((n) => Number.isFinite(n) && n >= 0) ? d : null;
+}
+
 /**
  * Returns { patch, players: [...] } or null when the game doesn't count
  * (other queue, remake, early surrender, missing data).
@@ -100,6 +114,7 @@ export function extractGame(match, timeline, kinds) {
     }
   }
 
+  const gold = goldAtLaneEnd(timeline);
   const players = [];
   for (const p of info.participants) {
     if (!ROLES.includes(p.teamPosition)) continue;
@@ -119,6 +134,11 @@ export function extractGame(match, timeline, kinds) {
       if (kind === "legendary" && !finished.includes(b.item)) finished.push(b.item);
     }
     const order = skills.get(p.participantId) ?? [];
+    // The lane opponent: the only other player with the same role.
+    const same = info.participants.filter((o) => o !== p && o.teamPosition === p.teamPosition);
+    const opponent = same.length === 1 ? same[0] : null;
+    const mine = gold?.[p.participantId]?.totalGold;
+    const theirs = gold?.[opponent?.participantId]?.totalGold;
     players.push({
       champion: p.championId,
       role: p.teamPosition,
@@ -132,6 +152,9 @@ export function extractGame(match, timeline, kinds) {
       spells: [p.summoner1Id, p.summoner2Id].sort((a, b) => a - b).join(","),
       skillStart: order.length >= 3 ? order.slice(0, 3).join("") : null,
       skillMax: maxOrder(order),
+      damage: damageOf(p),
+      against: opponent?.championId ?? null,
+      goldGap: Number.isFinite(mine) && Number.isFinite(theirs) ? mine - theirs : null,
     });
   }
   return { patch, players };

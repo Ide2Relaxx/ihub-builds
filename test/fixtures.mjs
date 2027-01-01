@@ -46,6 +46,9 @@ export function makeMatch(id, { patch = "16.23", queue = 420, duration = 1800, b
         summoner1Id: 14,
         summoner2Id: 4,
         perks: PERKS,
+        physicalDamageDealtToChampions: 1000 * (i + 1),
+        magicDamageDealtToChampions: 500,
+        trueDamageDealtToChampions: 100,
         puuid: `secret-puuid-${i}`,
         riotIdGameName: `SecretName${i}`,
       })),
@@ -75,7 +78,9 @@ export function makeTimeline() {
     const order = [1, 2, 3, 1, 1, 4, 1, 1, 3, 3, 4, 3, 3, 2, 2, 4, 2, 2];
     order.forEach((slot, i) => events.push({ type: "SKILL_LEVEL_UP", participantId: p, skillSlot: slot, levelUpType: "NORMAL", timestamp: 2000 + i * 60000 }));
   }
-  return { info: { frames: [{ events }] } };
+  // Blue players have 300 gold more than their opponent at 15 minutes.
+  const participantFrames = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 1, { totalGold: i < 5 ? 6300 : 6000 }]));
+  return { info: { frames: [{ timestamp: 0, events, participantFrames: {} }, { timestamp: 900_012, participantFrames }] } };
 }
 
 /**

@@ -69,6 +69,8 @@ test("extracts a game's builds without any player id", () => {
     { champion: 100, role: "TOP", win: true, start: "1055-2003", core: "6672-3031-3153", situational: [3036], boots: 3006, support: 3869, spells: "4,14", skillStart: "QWE", skillMax: "QEW" },
   );
   assert.equal(p.runes, "8000:8008,9111,9104,8014|8300:8304,8345|5005,5008,5011");
+  assert.deepEqual([p.damage, p.against, p.goldGap], [[1000, 500, 100], 105, 300]);
+  assert.deepEqual([game.players[5].against, game.players[5].goldGap], [100, -300]);
   assert.ok(!JSON.stringify(game).includes("secret"), "no puuid or name kept");
   // Games that don't count.
   assert.equal(extractGame(makeMatch("x", { queue: 440 }), makeTimeline(), new Map()), null);
@@ -132,7 +134,11 @@ test("publishes one compact file per patch and an index", () => {
   // Totals saved before the "support" category existed still take new games.
   const first = extractGame(makeMatch("g0", { blueWins: false }), makeTimeline(), kinds);
   addGame(stats, first);
-  for (const roles of Object.values(stats.champions)) for (const s of Object.values(roles)) delete s.support;
+  for (const roles of Object.values(stats.champions)) for (const s of Object.values(roles)) {
+    delete s.support;
+    delete s.dmg;
+    delete s.vs;
+  }
   for (let i = 1; i < 30; i++) addGame(stats, extractGame(makeMatch(`g${i}`, { blueWins: i % 3 !== 0 }), makeTimeline(), kinds));
   fs.writeFileSync(path.join(dir, "stats-16.23.json"), JSON.stringify(stats));
   const index = buildAll({ dataDir: dir, outDir: out, config: { minRoleGames: 150, minOptionGames: 20 }, now: new Date("2026-11-26T04:00:00Z") });
@@ -145,5 +151,9 @@ test("publishes one compact file per patch and an index", () => {
   assert.equal(top.skillMax.popular[0], "QEW");
   assert.deepEqual(top.items, [[3036, 30, 20]]);
   assert.deepEqual(top.support.popular.slice(0, 2), ["3869", 29]);
+  assert.deepEqual(top.dmg, [1000, 500, 100, 29]);
+  const matchups = JSON.parse(fs.readFileSync(path.join(out, "matchups-16.23.json"), "utf8"));
+  assert.deepEqual(matchups.champions["100"].TOP, { 105: [29, 20, 300] });
+  assert.deepEqual(matchups.champions["105"].TOP, { 100: [29, 9, -300] });
   assert.equal(builds.updatedAt, "2026-11-26T04:00:00.000Z");
 });
