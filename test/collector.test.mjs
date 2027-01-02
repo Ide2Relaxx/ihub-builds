@@ -126,6 +126,46 @@ test("collects, never analyses a game twice, keeps data when the key is refused"
   assert.equal(fs.readFileSync(path.join(dir, "stats-16.23.json"), "utf8"), "{broken");
 });
 
+test("completes older games with their matchups, once, without counting them again", async () => {
+  const dir = tmp();
+  const env = { RIOT_API_KEY: "RGAPI-test", DATA_DIR: dir, RIOT_BASE: "http://riot.test", DDRAGON_BASE: "http://dd.test", MAX_MINUTES: "5" };
+  const games = { EUW1_1: {}, EUW1_2: { blueWins: false }, EUW1_3: { queue: 440 } };
+  const file = path.join(dir, "stats-16.23.json");
+  const read = () => JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(await run({ env, fetchImpl: fakeRiot({ games }) }), 0);
+  const complete = read();
+  // As the totals were before matchups existed.
+  const old = read();
+  for (const roles of Object.values(old.champions)) for (const s of Object.values(roles)) {
+    delete s.dmg;
+    delete s.vs;
+  }
+  const before = fs.readFileSync(path.join(dir, "seen.txt"), "utf8").trim().split("\n").at(-1);
+  const settings = { duelsBefore: before, duelsMinGames: 1 };
+
+  // Too few games on the patch: builds first.
+  fs.writeFileSync(file, JSON.stringify(old));
+  await run({ env, fetchImpl: fakeRiot({ games }), settings: { ...settings, duelsMinGames: 100 } });
+  assert.deepEqual(read(), old);
+
+  const more = { ...games, EUW1_9: {} };
+  const calls = [];
+  await run({ env, fetchImpl: fakeRiot({ games: more, calls }), settings });
+  assert.equal(calls.filter((u) => u.endsWith("/timeline")).length, 1, "only the new game needs its timeline");
+  const top = read().champions["100"].TOP;
+  assert.deepEqual(top.n, [3, 2], "the two older games aren't counted again");
+  assert.deepEqual(top.vs["105"], [3, 2, 1, 300]);
+  assert.deepEqual(top.dmg, [3, 3000, 1500, 300]);
+  assert.deepEqual(top.core, { "6672-3031-3153": [3, 2] });
+  assert.equal(complete.champions["100"].TOP.vs["105"][0], 2);
+
+  // Next day: nothing left to complete.
+  const again = [];
+  await run({ env, fetchImpl: fakeRiot({ games: more, calls: again }), settings });
+  assert.equal(again.filter((u) => /\/matches\/EUW1_\d+$/.test(u)).length, 0);
+  assert.deepEqual(read().champions["100"].TOP.vs["105"], [3, 2, 1, 300]);
+});
+
 test("publishes one compact file per patch and an index", () => {
   const dir = tmp();
   const out = tmp();

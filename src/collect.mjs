@@ -6,6 +6,8 @@
 //      ranked solo games of the last days (match-v5 ids);
 //   3. downloads each game never analysed before (match + timeline) and adds
 //      it to its patch's totals.
+// Before that, part of the time goes to games analysed before lane opponents
+// were counted (catchUpDuels): one request each, for the matchups only.
 // Stops by itself before the job's time limit, saves every 5 minutes.
 // Riot key refused → saves what was done, stops, keeps every saved data.
 //
@@ -18,8 +20,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Riot, RiotKeyError, OutOfTime, RiotUnavailable } from "./riot.mjs";
 import { extractGame, itemKinds } from "./extract.mjs";
-import { addGame, emptyStats, prune } from "./aggregate.mjs";
-import { readJson, writeJson, readSeen, writeSeen, savedPatches } from "./store.mjs";
+import { addDuels, addGame, emptyStats, prune } from "./aggregate.mjs";
+import { comparePatches, readJson, writeJson, readSeen, writeSeen, savedPatches } from "./store.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const REGIONAL = {
@@ -34,8 +36,8 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 /** Games are remembered by a one-way hash: the public data holds no game id. */
 const hashId = (id) => crypto.createHash("sha256").update(id).digest("base64url").slice(0, 12);
 
-export async function run({ env = process.env, fetchImpl = fetch, sleep } = {}) {
-  const config = readJson(path.join(ROOT, "config.json"), {});
+export async function run({ env = process.env, fetchImpl = fetch, sleep, settings = {} } = {}) {
+  const config = { ...readJson(path.join(ROOT, "config.json"), {}), ...settings };
   const dataDir = path.resolve(env.DATA_DIR ?? path.join(ROOT, "data"));
   const riotBase = env.RIOT_BASE; // tests only
   const ddragon = env.DDRAGON_BASE ?? "https://ddragon.leagueoflegends.com";
@@ -53,6 +55,12 @@ export async function run({ env = process.env, fetchImpl = fetch, sleep } = {}) 
   const state = readJson(path.join(dataDir, "state.json"), { platforms: {} });
   const seenList = readSeen(path.join(dataDir, "seen.txt"));
   const seen = new Set(seenList);
+  // Games still without their matchups: those analysed up to `duelsBefore`, minus
+  // the ones done since. Once that id has left seen.txt, nothing is left to do.
+  const duelsList = readSeen(path.join(dataDir, "duels.txt"));
+  const withoutDuels = new Set(seenList.slice(0, seenList.indexOf(config.duelsBefore) + 1));
+  for (const h of duelsList) withoutDuels.delete(h);
+  let duelsAdded = 0;
   const stats = new Map();
   for (const patch of savedPatches(dataDir)) stats.set(patch, readJson(path.join(dataDir, `stats-${patch}.json`), emptyStats(patch)));
 
@@ -98,8 +106,42 @@ export async function run({ env = process.env, fetchImpl = fetch, sleep } = {}) 
       for (const old of kept.slice(config.patchesKept ?? 3)) fs.rmSync(path.join(dataDir, `stats-${old}.json`), { force: true });
     }
     writeSeen(path.join(dataDir, "seen.txt"), seenList, config.seenMax ?? 600000);
+    if (duelsList.length) writeSeen(path.join(dataDir, "duels.txt"), duelsList, config.seenMax ?? 600000);
     writeJson(path.join(dataDir, "state.json"), state);
     lastSave = Date.now();
+  }
+
+  function saveNowAndThen() {
+    if (Date.now() - lastSave <= 5 * 60_000) return;
+    save(false);
+    log(`${added} games added, ${duelsAdded} completed with their matchups, ${riot.requests} requests.`);
+  }
+
+  /** Reads again the games counted before matchups existed, until `until`. */
+  async function catchUpDuels(players, regional, saved, until) {
+    // A new patch first needs games for its builds: no catching up meanwhile.
+    const newest = [...stats.keys()].sort(comparePatches)[0];
+    if (!withoutDuels.size || !newest || stats.get(newest).games < (config.duelsMinGames ?? 30000)) return;
+    const since = Math.floor((Date.now() - (config.duelsLookbackDays ?? 21) * 86_400_000) / 1000);
+    for (let done = 0; done < players.length && Date.now() < until; done++) {
+      const cursor = (saved.duelCursor ?? 0) % players.length;
+      const ids = (await riot.get(url(regional, `/lol/match/v5/matches/by-puuid/${players[cursor][1]}/ids?queue=420&type=ranked&startTime=${since}&count=100`))) ?? [];
+      for (const id of ids) {
+        if (Date.now() >= until) return; // same player again next time
+        const h = hashId(id);
+        if (!withoutDuels.has(h)) continue;
+        const match = await riot.get(url(regional, `/lol/match/v5/matches/${id}`));
+        const game = match ? extractGame(match, null, new Map()) : null;
+        if (game && stats.has(game.patch)) {
+          addDuels(stats.get(game.patch), game);
+          duelsAdded++;
+        }
+        withoutDuels.delete(h);
+        duelsList.push(h);
+        saveNowAndThen();
+      }
+      saved.duelCursor = (cursor + 1) % players.length;
+    }
   }
 
   let result = "done";
@@ -127,6 +169,8 @@ export async function run({ env = process.env, fetchImpl = fetch, sleep } = {}) 
       log(`${platform}: ${players.length} players.`);
       if (!players.length) continue;
 
+      await catchUpDuels(players, regional, saved, Date.now() + (regionDeadline - Date.now()) * (config.duelsShare ?? 0.5));
+
       // 2-3. Their games, from where the last run stopped.
       const since = Math.floor((Date.now() - (config.lookbackDays ?? 3) * 86_400_000) / 1000);
       let cursor = saved.cursor % players.length;
@@ -149,10 +193,7 @@ export async function run({ env = process.env, fetchImpl = fetch, sleep } = {}) 
           }
           seen.add(h);
           seenList.push(h);
-          if (Date.now() - lastSave > 5 * 60_000) {
-            save(false);
-            log(`${added} games added, ${riot.requests} requests.`);
-          }
+          saveNowAndThen();
         }
         cursor = (cursor + 1) % players.length;
         saved.cursor = cursor;
@@ -175,9 +216,9 @@ export async function run({ env = process.env, fetchImpl = fetch, sleep } = {}) 
     }
   }
   save(true);
-  const summary = { startedAt: new Date(startedAt).toISOString(), finishedAt: new Date().toISOString(), result, gamesAdded: added, requests: riot.requests };
+  const summary = { startedAt: new Date(startedAt).toISOString(), finishedAt: new Date().toISOString(), result, gamesAdded: added, duelsAdded, requests: riot.requests };
   writeJson(path.join(dataDir, "last-run.json"), summary);
-  log(`End: ${result}. ${added} games added, ${riot.requests} requests.`);
+  log(`End: ${result}. ${added} games added, ${duelsAdded} completed with their matchups, ${riot.requests} requests.`);
   return exitCode;
 }
 

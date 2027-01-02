@@ -32,6 +32,7 @@ workflow again (Actions → Collect LoL builds → Run workflow).
 | `tiers` | `challenger`, `grandmaster`, `master` |
 | `maxMinutes` | Collector's time budget per day (GitHub stops a job at 360 min) |
 | `lookbackDays` | How many days back each player's games are listed |
+| `duelsBefore`, `duelsShare`, `duelsLookbackDays`, `duelsMinGames` | Games analysed up to the id `duelsBefore` had no matchups: part of each run (`duelsShare`) reads them again, one request each, once the newest patch has `duelsMinGames` games |
 | `patchesKept` | Patches kept (older totals are removed) |
 | `minRoleGames` | Below this, a champion/role is flagged "few games" |
 | `minOptionGames`, `minOptionShare` | Minimum games for an option to be "best" |

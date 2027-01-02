@@ -25,7 +25,7 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 /** Roles with fewer games than this aren't published at all (noise). */
 const MIN_PUBLISHED = 10;
 /** Same for a champion against another. */
-const MIN_MATCHUP = 20;
+const MIN_MATCHUP = 10;
 
 export function pickOptions(map, roleGames, config) {
   const entries = Object.entries(map ?? {}).map(([key, [g, w]]) => [key, g, w]);

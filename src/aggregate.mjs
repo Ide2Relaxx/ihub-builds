@@ -44,20 +44,36 @@ export function addGame(stats, game) {
     add(s.spells, p.spells, p.win);
     add(s.skillStart, p.skillStart, p.win);
     add(s.skillMax, p.skillMax, p.win);
-    if (p.damage) {
-      s.dmg ??= [0, 0, 0, 0];
-      s.dmg[0]++;
-      p.damage.forEach((n, i) => (s.dmg[i + 1] += n));
+    addDuel(s, p);
+  }
+}
+
+/** Damage types and lane opponent of one player. */
+function addDuel(s, p) {
+  if (p.damage) {
+    s.dmg ??= [0, 0, 0, 0];
+    s.dmg[0]++;
+    p.damage.forEach((n, i) => (s.dmg[i + 1] += n));
+  }
+  if (p.against) {
+    const lane = ((s.vs ??= {})[p.against] ??= [0, 0, 0, 0]);
+    lane[0]++;
+    if (p.win) lane[1]++;
+    if (p.goldGap !== null && p.goldGap !== undefined) {
+      lane[2]++;
+      lane[3] += p.goldGap;
     }
-    if (p.against) {
-      const lane = ((s.vs ??= {})[p.against] ??= [0, 0, 0, 0]);
-      lane[0]++;
-      if (p.win) lane[1]++;
-      if (p.goldGap !== null && p.goldGap !== undefined) {
-        lane[2]++;
-        lane[3] += p.goldGap;
-      }
-    }
+  }
+}
+
+/**
+ * A game already in the totals, analysed before damage and lane opponents were
+ * counted: adds only those (the game itself isn't counted a second time).
+ */
+export function addDuels(stats, game) {
+  for (const p of game.players) {
+    const s = stats.champions[p.champion]?.[p.role];
+    if (s) addDuel(s, p);
   }
 }
 
